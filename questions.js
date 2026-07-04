@@ -75,6 +75,20 @@ const QuestionEngine = {
     return scoped.length >= minNeeded ? scoped : fullPool;
   },
 
+  /** Safe era-scoped fallback used whenever a template's own pool is too thin for
+   *  the current era. Tries other era-tagged categories (relationships, places,
+   *  miracles, milestones) before ever falling back to the raw book-adjacency
+   *  templates — so a thin era (like Patriarchs used to be) never leaks a
+   *  later-era book name just because its own primary pool ran dry. */
+  generateEraFallback(era) {
+    if (this.byEraUpTo(RELATIONSHIPS, era).length >= 4) return this.generateRelationship(era);
+    if (this.byEraUpTo(PLACES, era).length >= 4) return this.generatePlaceEvent(era);
+    if (this.byEraUpTo(MIRACLES, era).length >= 4) return this.generateMiraclePerformer(era);
+    if (this.byEraUpTo(ERA_MILESTONES, era).length >= 2) return this.generateMilestoneOrderTF(era);
+    // Last resort only — should not trigger once era pools are populated as intended.
+    return this.generateBookAfter(era);
+  },
+
   // ---------------- Book-based templates ----------------
 
   generateBookAfter(era) {
@@ -125,7 +139,7 @@ const QuestionEngine = {
       const book = BIBLE_BOOKS.find(b => b.name === v.book);
       return book && book.era <= era;
     });
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const base = this.pick(RecentHistory.freshPool(pool, v => 'verse:' + v.book));
     const distractorBookPool = BIBLE_BOOKS.filter(b => b.name !== base.book && b.era <= era);
     const distractorBooks = this.shuffle(distractorBookPool.length >= 3 ? distractorBookPool : BIBLE_BOOKS.filter(b => b.name !== base.book)).slice(0, 3);
@@ -138,7 +152,7 @@ const QuestionEngine = {
 
   generateRelationship(era) {
     const pool = this.byEraUpTo(RELATIONSHIPS, era);
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const pair = this.pick(RecentHistory.freshPool(pool, p => 'rel:' + p.subject));
     const distractorPool = this.eraScopedOrFull(RELATIONSHIPS.filter(p => p.object !== pair.object), era, 3);
     const distractors = this.shuffle(distractorPool).slice(0, 3).map(p => p.object);
@@ -151,7 +165,7 @@ const QuestionEngine = {
 
   generateKingKingdom(era) {
     const pool = this.byEraUpTo(KINGS, era);
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const king = this.pick(RecentHistory.freshPool(pool, k => 'kingdom:' + k.name));
     const options = this.shuffle(['United Kingdom', 'Israel', 'Judah']);
     RecentHistory.record('kingdom:' + king.name);
@@ -176,7 +190,7 @@ const QuestionEngine = {
 
   generateProphetType(era) {
     const pool = this.byEraUpTo(PROPHETS, era);
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const prophet = this.pick(RecentHistory.freshPool(pool, p => 'prophetType:' + p.name));
     const options = this.shuffle(['major', 'minor', 'non-writing']);
     RecentHistory.record('prophetType:' + prophet.name);
@@ -187,7 +201,7 @@ const QuestionEngine = {
 
   generateProphetFact(era) {
     const pool = this.byEraUpTo(PROPHETS, era);
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const prophet = this.pick(RecentHistory.freshPool(pool, p => 'prophetFact:' + p.name));
     const distractors = this.shuffle(pool.filter(p => p.name !== prophet.name)).slice(0, 3);
     const choices = this.shuffle([prophet.name, ...distractors.map(d => d.name)]);
@@ -199,9 +213,16 @@ const QuestionEngine = {
 
   generateMiraclePerformer(era) {
     const pool = this.byEraUpTo(MIRACLES, era);
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const miracle = this.pick(RecentHistory.freshPool(pool, m => 'miracle:' + m.desc));
-    const distractors = this.shuffle(pool.filter(m => m.performer !== miracle.performer)).slice(0, 3).map(m => m.performer);
+    // Distractor performer names must be de-duplicated: several distinct events can share
+    // the same performer (e.g. Joseph interprets two different dreams), and without this a
+    // wrong-answer set could show the same name twice.
+    let uniquePerformers = [...new Set(pool.filter(m => m.performer !== miracle.performer).map(m => m.performer))];
+    if (uniquePerformers.length < 3) {
+      uniquePerformers = [...new Set(MIRACLES.filter(m => m.performer !== miracle.performer).map(m => m.performer))];
+    }
+    const distractors = this.shuffle(uniquePerformers).slice(0, 3);
     const choices = this.shuffle([miracle.performer, ...distractors]);
     RecentHistory.record('miracle:' + miracle.desc);
     return { text: `Who performed this miracle: ${miracle.desc}?`, choices, correct: choices.indexOf(miracle.performer) };
@@ -210,7 +231,7 @@ const QuestionEngine = {
   // ---------------- Parables ----------------
 
   generateParableLesson(era) {
-    if (era < 5) return this.generateBookAfter(era);
+    if (era < 5) return this.generateEraFallback(era);
     const pool = PARABLES;
     const parable = this.pick(RecentHistory.freshPool(pool, p => 'parable:' + p.title));
     const distractors = this.shuffle(pool.filter(p => p.title !== parable.title)).slice(0, 3).map(p => p.lesson);
@@ -222,7 +243,7 @@ const QuestionEngine = {
   // ---------------- Apostles ----------------
 
   generateApostleFact(era) {
-    if (era < 5) return this.generateBookAfter(era);
+    if (era < 5) return this.generateEraFallback(era);
     const pool = APOSTLES;
     const apostle = this.pick(RecentHistory.freshPool(pool, a => 'apostle:' + a.name));
     const distractors = this.shuffle(pool.filter(a => a.name !== apostle.name)).slice(0, 3);
@@ -235,7 +256,7 @@ const QuestionEngine = {
 
   generatePlaceEvent(era) {
     const pool = this.byEraUpTo(PLACES, era);
-    if (pool.length < 4) return this.generateBookAfter(era);
+    if (pool.length < 4) return this.generateEraFallback(era);
     const place = this.pick(RecentHistory.freshPool(pool, p => 'place:' + p.name));
     const distractors = this.shuffle(pool.filter(p => p.name !== place.name)).slice(0, 3).map(p => p.name);
     const choices = this.shuffle([place.name, ...distractors]);
@@ -248,10 +269,13 @@ const QuestionEngine = {
   generateMilestoneOrderTF(era) {
     const pool = this.byEraUpTo(ERA_MILESTONES, era).filter(m => m.era === era || era === 7);
     const usable = pool.length >= 2 ? pool : ERA_MILESTONES.filter(m => m.era <= era);
-    if (usable.length < 2) return this.generateBookAfter(era);
+    if (usable.length < 2) return this.generateRelationship(era);
     const sorted = [...usable].sort((a, b) => (a.era - b.era) || (a.order - b.order));
-    let i = Math.floor(Math.random() * (sorted.length - 1));
-    const a = sorted[i], b = sorted[i + 1];
+    const pairs = [];
+    for (let i = 0; i < sorted.length - 1; i++) pairs.push([sorted[i], sorted[i + 1]]);
+    const freshPairs = RecentHistory.freshPool(pairs, p => 'milestoneTF:' + p[0].event + '>' + p[1].event);
+    const [a, b] = this.pick(freshPairs);
+    RecentHistory.record('milestoneTF:' + a.event + '>' + b.event);
     const presentInOrder = Math.random() < 0.5;
     const first = presentInOrder ? a : b;
     const second = presentInOrder ? b : a;
@@ -267,8 +291,8 @@ const QuestionEngine = {
   /** Each template is weighted per-era; later eras favor harder categories. */
   pickTemplateForEra(era) {
     const weighted = [
-      { fn: 'generateBookAfter',        w: era <= 2 ? 5 : 2 },
-      { fn: 'generateBookBefore',       w: era <= 2 ? 4 : 2 },
+      { fn: 'generateBookAfter',        w: era === 1 ? 0 : (era <= 2 ? 5 : 2) },
+      { fn: 'generateBookBefore',       w: era === 1 ? 0 : (era <= 2 ? 4 : 2) },
       { fn: 'generateTestament',        w: era >= 5 ? (era <= 6 ? 3 : 2) : 0 },
       { fn: 'generateRelationship',     w: 3 },
       { fn: 'generateKingKingdom',      w: era >= 3 ? 3 : 0 },
