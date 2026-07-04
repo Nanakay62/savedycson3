@@ -24,7 +24,7 @@ const Game = {
   canvas: null, ctx: null, width: 0, height: 0,
   state: 'menu', // menu, settings, achievements, scoreboard, howtoplay, playing, question, stronghold, gameover, victory
   era: 1, lightLevel: 40, streak: 0, shields: 0, sessionScore: 0, eraOneWrongCount: 0,
-  questionsInEra: 0, questionsPerEra: 5,
+  questionsInEra: 0, questionsPerEra: 10,
 
   dycsonX: 0, dycsonY: 0, glow: 0, runPhase: 0, bgOffset: 0,
   parallax: { far: [], mid: [], near: [] },
@@ -273,7 +273,7 @@ const Game = {
   },
 
   _continueRound() {
-    if (this.questionsInEra > 0 && this.questionsInEra % 3 === 0) this.startStronghold();
+    if (this.questionsInEra > 0 && this.questionsInEra % 5 === 0) this.startStronghold();
     else this.startQuestion();
   },
 
